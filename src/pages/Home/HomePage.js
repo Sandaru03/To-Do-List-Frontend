@@ -11,8 +11,10 @@ const HomePage = () => {
   const [showModal, setShowModal] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [isCompleted, setIsCompleted] = useState(false); // ✅ Add status
+  const [isCompleted, setIsCompleted] = useState(false);
   const [editTodo, setEditTodo] = useState(null);
+  const [filterStatus, setFilterStatus] = useState("all"); // all, completed, pending
+  const [isLoading, setIsLoading] = useState(true);
 
   const BASE_URL = process.env.REACT_APP_BACKEND_URL || "http://localhost:5000";
 
@@ -27,6 +29,7 @@ const HomePage = () => {
 
   const fetchTodos = useCallback(async () => {
     if (!token) return;
+    setIsLoading(true);
     try {
       const res = await axios.get(`${BASE_URL}/todo/`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -35,6 +38,8 @@ const HomePage = () => {
     } catch (error) {
       console.error(error);
       toast.error("Failed to load tasks. Please login again.");
+    } finally {
+      setIsLoading(false);
     }
   }, [token, BASE_URL]);
 
@@ -43,19 +48,16 @@ const HomePage = () => {
   // Create Task
   const handleCreateTodo = async (e) => {
     e.preventDefault();
-    if (!title || !description) return toast.error("All fields required!");
+    if (!title.trim() || !description.trim()) return toast.error("All fields required!");
 
     try {
       const res = await axios.post(
         `${BASE_URL}/todo/create`,
-        { title, description, isCompleted }, // ✅ send status
+        { title, description, isCompleted },
         { headers: { Authorization: `Bearer ${token}` } }
       );
       toast.success(res.data.msg);
-      setShowModal(false);
-      setTitle("");
-      setDescription("");
-      setIsCompleted(false); // reset status
+      closeModal();
       setTodos(prev => [res.data.todo, ...prev]);
     } catch (error) {
       console.error(error);
@@ -66,21 +68,17 @@ const HomePage = () => {
   // Update Task
   const handleUpdateTodo = async (e) => {
     e.preventDefault();
-    if (!title || !description) return toast.error("All fields required!");
+    if (!title.trim() || !description.trim()) return toast.error("All fields required!");
 
     try {
       const res = await axios.put(
         `${BASE_URL}/todo/${editTodo._id}`,
-        { title, description, isCompleted }, // ✅ update status
+        { title, description, isCompleted },
         { headers: { Authorization: `Bearer ${token}` } }
       );
       toast.success(res.data.msg);
       setTodos(prev => prev.map(t => (t._id === editTodo._id ? res.data.todo : t)));
-      setShowModal(false);
-      setEditTodo(null);
-      setTitle("");
-      setDescription("");
-      setIsCompleted(false);
+      closeModal();
     } catch (error) {
       console.error(error);
       toast.error("Update failed");
@@ -91,7 +89,7 @@ const HomePage = () => {
     setEditTodo(todo);
     setTitle(todo.title);
     setDescription(todo.description);
-    setIsCompleted(todo.isCompleted); // ✅ set current status
+    setIsCompleted(todo.isCompleted);
     setShowModal(true);
   };
 
@@ -122,57 +120,152 @@ const HomePage = () => {
     }
   };
 
+  const openModal = () => {
+    setShowModal(true);
+    setEditTodo(null);
+    setTitle("");
+    setDescription("");
+    setIsCompleted(false);
+  };
+
+  const closeModal = () => {
+    setShowModal(false);
+    setEditTodo(null);
+    setTitle("");
+    setDescription("");
+    setIsCompleted(false);
+  };
+
+  const filteredTodos = todos
+    .filter(t => t.title.toLowerCase().includes(search.toLowerCase()))
+    .filter(t => {
+      if (filterStatus === "completed") return t.isCompleted;
+      if (filterStatus === "pending") return !t.isCompleted;
+      return true;
+    });
+
+  const stats = {
+    total: todos.length,
+    completed: todos.filter(t => t.isCompleted).length,
+    pending: todos.filter(t => !t.isCompleted).length,
+  };
+
   return (
     <>
       <Navbar />
       <div className="container">
-        <div className="add-task">
-          <h1>Your Tasks</h1>
-          <input
-            type="search"
-            placeholder="Search your task"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <button className="btn btn-primary" onClick={() => { setShowModal(true); setEditTodo(null); setIsCompleted(false); }}>
+        {/* Header Section with Stats */}
+        <div className="page-header">
+          <div className="header-content">
+            <h1 className="page-title">
+              <span className="title-icons">📋</span>
+              Your Tasks
+            </h1>
+            <div className="stats-container">
+              <div className="stat-card">
+                <span className="stat-number">{stats.total}</span>
+                <span className="stat-label">Total</span>
+              </div>
+              <div className="stat-card stat-pending">
+                <span className="stat-number">{stats.pending}</span>
+                <span className="stat-label">Pending</span>
+              </div>
+              <div className="stat-card stat-completed">
+                <span className="stat-number">{stats.completed}</span>
+                <span className="stat-label">Completed</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Controls Section */}
+        <div className="controls-section">
+          <div className="search-wrapper">
+            <span className="search-icon">🔍</span>
+            <input
+              type="search"
+              placeholder="Search your tasks..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="search-input"
+            />
+          </div>
+
+          <div className="filter-buttons">
+            <button
+              className={`filter-btn ${filterStatus === "all" ? "active" : ""}`}
+              onClick={() => setFilterStatus("all")}
+            >
+              All
+            </button>
+            <button
+              className={`filter-btn ${filterStatus === "pending" ? "active" : ""}`}
+              onClick={() => setFilterStatus("pending")}
+            >
+              Pending
+            </button>
+            <button
+              className={`filter-btn ${filterStatus === "completed" ? "active" : ""}`}
+              onClick={() => setFilterStatus("completed")}
+            >
+              Completed
+            </button>
+          </div>
+
+          <button className="btn btn-primary create-btn" onClick={openModal}>
+            <span className="btn-icon">+</span>
             Create Task
           </button>
         </div>
 
+        {/* Modal */}
         {showModal && (
-          <div className="modal-overlay">
-            <div className="modal-content">
-              <h3>{editTodo ? "Edit Task" : "Create New Task"}</h3>
+          <div className="modal-overlay" onClick={closeModal}>
+            <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-header">
+                <h3>{editTodo ? "✏️ Edit Task" : "✨ Create New Task"}</h3>
+                <button className="close-btn" onClick={closeModal}>×</button>
+              </div>
               <form onSubmit={editTodo ? handleUpdateTodo : handleCreateTodo}>
-                <input
-                  type="text"
-                  placeholder="Enter title"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                />
-                <textarea
-                  placeholder="Enter description"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                />
-                <div className="modal-status">
-                  <label>
+                <div className="form-group">
+                  <label>Title</label>
+                  <input
+                    type="text"
+                    placeholder="Enter task title"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    autoFocus
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Description</label>
+                  <textarea
+                    placeholder="Enter task description"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    rows="4"
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="checkbox-label">
                     <input
                       type="checkbox"
                       checked={isCompleted}
                       onChange={(e) => setIsCompleted(e.target.checked)}
+                      className="checkbox-input"
                     />
-                    Complete
+                    <span className="checkbox-custom"></span>
+                    Mark as completed
                   </label>
                 </div>
                 <div className="modal-buttons">
                   <button type="submit" className="btn btn-success">
-                    {editTodo ? "Update Task" : "Save Task"}
+                    {editTodo ? "💾 Update Task" : "✅ Save Task"}
                   </button>
                   <button
                     type="button"
-                    className="btn btn-danger"
-                    onClick={() => { setShowModal(false); setEditTodo(null); setTitle(""); setDescription(""); setIsCompleted(false); }}
+                    className="btn btn-secondary"
+                    onClick={closeModal}
                   >
                     Cancel
                   </button>
@@ -182,21 +275,38 @@ const HomePage = () => {
           </div>
         )}
 
+        {/* Todo List */}
         <div className="todo-list">
-          {todos.length === 0 ? (
-            <p className="no-task">No tasks found</p>
+          {isLoading ? (
+            <div className="loading-container">
+              <div className="loading-spinner"></div>
+              <p>Loading tasks...</p>
+            </div>
+          ) : filteredTodos.length === 0 ? (
+            <div className="empty-state">
+              <div className="empty-icon">📭</div>
+              <h3>No tasks found</h3>
+              <p>
+                {search
+                  ? "Try adjusting your search"
+                  : "Create your first task to get started!"}
+              </p>
+            </div>
           ) : (
-            todos
-              .filter(t => t.title.toLowerCase().includes(search.toLowerCase()))
-              .map(todo => (
+            filteredTodos.map((todo, index) => (
+              <div
+                key={todo._id}
+                className="todo-card-wrapper"
+                style={{ animationDelay: `${index * 0.05}s` }}
+              >
                 <TodoCard
-                  key={todo._id}
                   todo={todo}
                   onDelete={deleteTodo}
                   onEdit={handleEditClick}
                   onToggleStatus={handleToggleStatus}
                 />
-              ))
+              </div>
+            ))
           )}
         </div>
       </div>
